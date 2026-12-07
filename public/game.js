@@ -1,4 +1,5 @@
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js';
+import { GLTFLoader } from 'https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/loaders/GLTFLoader.js';
 
 const canvas = document.querySelector('#scene');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -88,19 +89,20 @@ for (let i = 0; i < 80; i++) {
 
 function makeCar(color = '#d3fc51') {
   const root = new THREE.Group();
+  const fallback = new THREE.Group(); root.add(fallback);
   const paint = mat(color, 0.32), dark = mat('#17202a', 0.48), glass = new THREE.MeshStandardMaterial({ color: '#91d7e5', metalness: 0.35, roughness: 0.18 });
-  const body = new THREE.Mesh(new THREE.BoxGeometry(2.25, 0.75, 4.2), paint); body.position.y = 0.72; body.castShadow = true; root.add(body);
-  const nose = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.27, 1.0), paint); nose.position.set(0, 0.97, 1.55); root.add(nose);
-  const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.72, 1.75), glass); cabin.position.set(0, 1.35, -0.15); cabin.castShadow = true; root.add(cabin);
-  const wing = new THREE.Mesh(new THREE.BoxGeometry(2.45, 0.13, 0.38), dark); wing.position.set(0, 1.15, -1.9); root.add(wing);
+  const body = new THREE.Mesh(new THREE.BoxGeometry(2.25, 0.75, 4.2), paint); body.position.y = 0.72; body.castShadow = true; fallback.add(body);
+  const nose = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.27, 1.0), paint); nose.position.set(0, 0.97, 1.55); fallback.add(nose);
+  const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.72, 1.75), glass); cabin.position.set(0, 1.35, -0.15); cabin.castShadow = true; fallback.add(cabin);
+  const wing = new THREE.Mesh(new THREE.BoxGeometry(2.45, 0.13, 0.38), dark); wing.position.set(0, 1.15, -1.9); fallback.add(wing);
   const wheels = [];
   for (const x of [-1.12, 1.12]) for (const z of [-1.25, 1.3]) {
     const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.43, 0.43, 0.28, 12), dark);
-    wheel.rotation.z = Math.PI / 2; wheel.position.set(x, 0.42, z); wheel.castShadow = true; root.add(wheel); wheels.push(wheel);
+    wheel.rotation.z = Math.PI / 2; wheel.position.set(x, 0.42, z); wheel.castShadow = true; fallback.add(wheel); wheels.push(wheel);
   }
-  root.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  fallback.traverse((o) => { if (o.isMesh) o.castShadow = true; });
   scene.add(root);
-  return { root, wheels };
+  return { root, wheels, fallback };
 }
 const car = makeCar();
 const otherCars = new Map();
@@ -109,7 +111,8 @@ const keys = new Set();
 const ui = {
   welcome: document.querySelector('#welcome'), finish: document.querySelector('#finish'), lap: document.querySelector('#lap'),
   speed: document.querySelector('#speed'), position: document.querySelector('#position'), connection: document.querySelector('#connection'),
-  dot: document.querySelector('#connection-dot'), toast: document.querySelector('#toast')
+  dot: document.querySelector('#connection-dot'), toast: document.querySelector('#toast'),
+  assetPrompt: document.querySelector('#asset-prompt'), assetStatus: document.querySelector('#asset-status'), generateAsset: document.querySelector('#generate-asset')
 };
 
 function angleAt(x, z) { return Math.atan2(z / TRACK_Z, x / TRACK_X); }
@@ -122,6 +125,63 @@ function onTrack(x, z) {
 }
 function setConnection(status, text) { ui.dot.className = status; ui.connection.textContent = text; }
 function toast(text) { ui.toast.textContent = text; ui.toast.classList.remove('hidden'); setTimeout(() => ui.toast.classList.add('hidden'), 2600); }
+
+async function generateCarModel() {
+  const prompt = ui.assetPrompt.value.trim();
+  if (prompt.length < 8) { ui.assetStatus.textContent = 'Please describe the car in at least 8 characters.'; return; }
+  ui.generateAsset.disabled = true;
+  ui.assetStatus.textContent = 'Starting secure Tripo generation…';
+  try {
+    const response = await fetch('/api/assets/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'Could not start generation.');
+    const started = Date.now();
+    while (Date.now() - started < 5 * 60_000) {
+      await new Promise((resolve) => setTimeout(resolve, 5000));
+      ui.assetStatus.textContent = 'Generating your model… this can take a few minutes.';
+      const poll = await fetch(`/api/assets/tasks/${encodeURIComponent(result.taskId)}`);
+      const task = await poll.json();
+      if (!poll.ok) throw new Error(task.error || 'Could not check generation status.');
+      if (task.status === 'success' && task.modelUrl) {
+        ui.assetStatus.textContent = 'Loading generated car…';
+        await loadGeneratedCar(task.modelUrl);
+        ui.assetStatus.textContent = 'Generated model ready! Start the race to test it.';
+        return;
+      }
+      if (task.status === 'failed') throw new Error(task.error || 'Tripo could not generate that model.');
+      const progress = Number.isFinite(task.progress) ? ` ${task.progress}%` : '';
+      ui.assetStatus.textContent = `Generating your model…${progress}`;
+    }
+    throw new Error('Generation is taking longer than expected. Try again in a moment.');
+  } catch (error) {
+    ui.assetStatus.textContent = error.message;
+  } finally {
+    ui.generateAsset.disabled = false;
+  }
+}
+
+function loadGeneratedCar(url) {
+  return new Promise((resolve, reject) => {
+    new GLTFLoader().load(url, (gltf) => {
+      const model = gltf.scene;
+      const bounds = new THREE.Box3().setFromObject(model);
+      const size = bounds.getSize(new THREE.Vector3());
+      const largest = Math.max(size.x, size.y, size.z);
+      if (!largest || !Number.isFinite(largest)) return reject(new Error('Generated model has invalid dimensions.'));
+      model.scale.setScalar(4.2 / largest);
+      const scaledBounds = new THREE.Box3().setFromObject(model);
+      const center = scaledBounds.getCenter(new THREE.Vector3());
+      model.position.x -= center.x;
+      model.position.z -= center.z;
+      model.position.y -= scaledBounds.min.y;
+      model.traverse((object) => { if (object.isMesh) { object.castShadow = true; object.receiveShadow = true; } });
+      car.root.remove(car.fallback);
+      car.root.add(model);
+      resolve();
+    }, undefined, (error) => reject(new Error(`Could not load generated GLB: ${error.message || 'invalid model file'}`)));
+  });
+}
+ui.generateAsset.addEventListener('click', generateCarModel);
 
 let socket;
 function connect() {

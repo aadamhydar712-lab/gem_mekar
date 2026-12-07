@@ -21,8 +21,12 @@
       <div class="eyebrow">A QUICK RACE, A BETTER NEXT BUILD</div>
       <h1>Own the<br><span>circuit.</span></h1>
       <p>Three laps. One rival—or a whole lobby. Make your mark, then tell us what to improve.</p>
+      <label class="asset-label" for="asset-prompt">OPTIONAL · GENERATE A CUSTOM CAR MODEL</label>
+      <textarea id="asset-prompt" maxlength="700" placeholder="e.g. Neon blue retro-futuristic racing coupe with white racing stripes"></textarea>
+      <div id="asset-status" class="asset-status" role="status">Procedural car ready. Add a description to generate a custom model.</div>
+      <button id="generate-asset" class="generate">GENERATE 3D CAR <b>✦</b></button>
       <button id="start">START YOUR ENGINE <b>→</b></button>
-      <small>WASD or arrow keys to drive · Space to brake</small>
+      <small>WASD or arrow keys to drive · Space to brake · AI model generation may use API credits</small>
     </section>
     <section id="finish" class="finish hidden">
       <div class="eyebrow">CHECKERED FLAG</div><h2 id="finish-title">Race complete!</h2><p id="finish-copy">How did the car feel?</p>

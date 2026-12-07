@@ -1,0 +1,13 @@
+{
+  "name": "skyline-sprint",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A browser-based arcade racing game with lightweight online multiplayer.",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "ws": "^8.18.0"
+  }
+}
